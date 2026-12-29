@@ -1,6 +1,6 @@
 [project]
 name = "clubmanager365cli"
-version = "0.2.0"
+version = "0.2.1"
 description = "CLI and MCP server to log in and book courts on clubmanager365.com"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -30,7 +30,9 @@ dependencies = [
 # `uvx --from clubmanager365cli[mcp] clubmanager365-mcp` (uv provisions a
 # suitable Python automatically).
 [project.optional-dependencies]
-mcp = ["mcp>=1.2"]
+# mcp 2.x removed `mcp.server.fastmcp`, which the server is built on; releases
+# before 1.23 can fail to import with current pydantic.
+mcp = ["mcp>=1.23,<2"]
 
 [project.urls]
 Homepage = "https://github.com/jerry-shao/clubmanager365cli"
