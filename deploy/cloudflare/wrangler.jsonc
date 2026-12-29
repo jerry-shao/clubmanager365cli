@@ -1,0 +1,30 @@
+// Runs the MCP server (../../Dockerfile) on Cloudflare Containers.
+// See "Cloudflare" in the README. Needs the Workers Paid plan.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cm365-mcp",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // Keep variables that were set in the dashboard when deploying.
+  "keep_vars": true,
+  "containers": [
+    {
+      "class_name": "McpServer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "../../Dockerfile",
+          "build_context": "../.."
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "MCP_SERVER", "class_name": "McpServer" }]
+  },
+  "exports": {
+    "McpServer": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "observability": { "enabled": true }
+}

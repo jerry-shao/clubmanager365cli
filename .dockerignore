@@ -11,3 +11,6 @@ dist
 build
 *.local.html
 .claude
+**/node_modules
+**/.wrangler
+**/.dev.vars
