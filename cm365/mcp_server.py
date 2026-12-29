@@ -21,6 +21,10 @@ In HTTP mode the environment credentials are deliberately IGNORED unless
 ``CM365_HTTP_ENV_FALLBACK=1`` is set — otherwise anyone reaching a publicly
 tunnelled endpoint without headers would silently act as the server owner.
 
+**Remote HTTP with OAuth sign-in** — also set ``CM365_OAUTH_SECRET`` and
+``CM365_PUBLIC_URL``. Users then sign in on a web page instead of sending
+headers, which is what Claude's web and mobile apps need. See ``oauth.py``.
+
 Credentials are used per-request to log in and are never stored server-side.
 Booking and cancelling default to a *preview* and only act when ``confirm`` is
 true, so an agent cannot book or cancel without an explicit confirmation step.
@@ -36,15 +40,8 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from .bookings import COURT_TYPES, DEFAULT_MATCH_TYPE, BookingManager, parse_date
-from .client import ClubManagerClient
+from .client import ClubManagerClient, LoginError
 from .config import DEFAULT_BASE_URL, ConfigError, Credentials, load_credentials
-
-mcp = FastMCP("clubmanager365")
-
-# Header names Smithery (or any gateway/client) uses to pass per-user config.
-HEADER_USERNAME = "x-cm365-username"
-HEADER_PASSWORD = "x-cm365-password"
-HEADER_BASE_URL = "x-cm365-base-url"
 
 
 def _http_mode() -> bool:
@@ -54,8 +51,34 @@ def _http_mode() -> bool:
     )
 
 
+def _create_server() -> FastMCP:
+    if _http_mode() and os.environ.get("CM365_OAUTH_SECRET"):
+        from .oauth import LOGIN_PATH, ClubOAuthProvider
+
+        provider = ClubOAuthProvider.from_env()
+        if provider is not None:
+            server = FastMCP(
+                "clubmanager365",
+                auth_server_provider=provider,
+                auth=provider.auth_settings(),
+            )
+            server.custom_route(LOGIN_PATH, methods=["GET", "POST"])(
+                provider.handle_login
+            )
+            return server
+    return FastMCP("clubmanager365")
+
+
+mcp = _create_server()
+
+# Header names Smithery (or any gateway/client) uses to pass per-user config.
+HEADER_USERNAME = "x-cm365-username"
+HEADER_PASSWORD = "x-cm365-password"
+HEADER_BASE_URL = "x-cm365-base-url"
+
+
 def _credentials_from_request(ctx: Optional[Context]) -> Optional[Credentials]:
-    """Extract per-user credentials from the HTTP request headers, if any."""
+    """Extract per-user credentials from the OAuth token or HTTP headers."""
     if ctx is None:
         return None
     try:
@@ -64,6 +87,14 @@ def _credentials_from_request(ctx: Optional[Context]) -> Optional[Credentials]:
         return None
     if request is None or not hasattr(request, "headers"):
         return None  # stdio transport
+    if mcp.settings.auth is not None:
+        # The SDK has already rejected requests without a valid token.
+        token = request.user.access_token
+        return Credentials(
+            username=token.username,
+            password=token.password,
+            base_url=os.environ.get("CM365_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
+        )
     username = request.headers.get(HEADER_USERNAME)
     password = request.headers.get(HEADER_PASSWORD)
     if not username or not password:
@@ -86,7 +117,15 @@ def _manager(ctx: Optional[Context] = None) -> BookingManager:
             )
         creds = load_credentials()
     client = ClubManagerClient(creds)
-    client.login()
+    try:
+        client.login()
+    except LoginError as exc:
+        if mcp.settings.auth is None:
+            raise
+        raise LoginError(
+            f"{exc} If the club password has changed, disconnect this "
+            "connector and connect it again to sign in with the new one."
+        ) from exc
     return BookingManager(client)
 
 
