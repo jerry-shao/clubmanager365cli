@@ -144,6 +144,11 @@ class ClubManagerClient:
 
         result = self.post("Homepage.aspx", payload)
 
+        # An error page has no login form either, so rule it out first.
+        if result.status_code >= 400:
+            raise LoginError(
+                f"Login failed: the site answered with HTTP {result.status_code}."
+            )
         if not self._looks_logged_in(result):
             raise LoginError(
                 "Login failed — still seeing the login form after submitting. "

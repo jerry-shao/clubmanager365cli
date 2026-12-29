@@ -226,6 +226,42 @@ To lock the server to specific hostnames, set
 
 Credentials are used per-request to log in and are never stored server-side.
 
+#### Claude on the web and on your phone
+
+Claude's apps can't send those headers, so for them the server has a second
+mode in which each user signs in on a web page (OAuth). Two variables turn it
+on, and the headers above are then ignored:
+
+| Variable | Meaning |
+|---|---|
+| `CM365_OAUTH_SECRET` | random key that protects sign-ins (`openssl rand -hex 32`); keep it secret |
+| `CM365_PUBLIC_URL` | the server's public address without a path, e.g. `https://cm365.example.com` |
+| `CM365_OAUTH_ALLOWED_USERS` | optional: comma-separated usernames allowed to sign in |
+| `CM365_OAUTH_REDIRECT_URIS` | optional: extra OAuth callback URLs, for clients other than Claude |
+
+[`deploy/cloudrun.sh`](deploy/cloudrun.sh) sets all of this up on Google Cloud
+Run. You need a Google Cloud project with billing enabled; light personal use
+should fit in the [free tier](https://cloud.google.com/run/pricing). In
+[Cloud Shell](https://shell.cloud.google.com):
+
+```bash
+git clone https://github.com/jerry-shao/clubmanager365cli && cd clubmanager365cli
+bash deploy/cloudrun.sh YOUR_PROJECT_ID "your club username"
+```
+
+Then in Claude open **Customize → Connectors → Add custom connector**, paste
+the `…/mcp` address the script prints, and sign in with your club account. If
+asked how Claude identifies itself, choose **Register automatically**. The
+connector then works in the mobile app too.
+
+How your login is handled: the page checks it with clubmanager365, and the
+server then hands it back to Claude encrypted inside the access token. The
+server stores nothing. Anyone with both a token and `CM365_OAUTH_SECRET` could
+read the login, so don't share either. To sign every device out, change the
+secret and redeploy. A sign-in lapses after 90 days without use.
+
+#### Tunnels
+
 To expose it publicly without opening ports, use a
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/):
 

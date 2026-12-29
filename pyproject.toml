@@ -1,6 +1,6 @@
 [project]
 name = "clubmanager365cli"
-version = "0.2.1"
+version = "0.3.0"
 description = "CLI and MCP server to log in and book courts on clubmanager365.com"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -32,7 +32,8 @@ dependencies = [
 [project.optional-dependencies]
 # mcp 2.x removed `mcp.server.fastmcp`, which the server is built on; releases
 # before 1.23 can fail to import with current pydantic.
-mcp = ["mcp>=1.23,<2"]
+mcp = ["mcp>=1.23,<2", "cryptography>=42"]
+test = ["pytest>=8"]
 
 [project.urls]
 Homepage = "https://github.com/jerry-shao/clubmanager365cli"
