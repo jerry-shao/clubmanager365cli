@@ -239,9 +239,29 @@ on, and the headers above are then ignored:
 | `CM365_OAUTH_ALLOWED_USERS` | optional: comma-separated usernames allowed to sign in |
 | `CM365_OAUTH_REDIRECT_URIS` | optional: extra OAuth callback URLs, for clients other than Claude |
 
-[`deploy/cloudrun.sh`](deploy/cloudrun.sh) sets all of this up on Google Cloud
-Run. You need a Google Cloud project with billing enabled; light personal use
-should fit in the [free tier](https://cloud.google.com/run/pricing). In
+**On Cloudflare** ([`deploy/cloudflare`](deploy/cloudflare)). This uses
+[Containers](https://developers.cloudflare.com/containers/), which needs the
+Workers Paid plan. Cloudflare builds it from GitHub, so nothing has to be
+installed locally:
+
+1. In the Cloudflare dashboard open **Workers & Pages → Create application →
+   GitHub** and pick this repository (or your fork).
+2. Name it `cm365-mcp`, set the root directory to `deploy/cloudflare`, leave
+   the build command empty and the deploy command as `npx wrangler deploy`.
+3. Deploy. The first one takes several minutes, and requests can fail for a few
+   minutes after it. The server is then at
+   `https://cm365-mcp.<your-subdomain>.workers.dev/mcp`.
+
+The public URL and the OAuth secret are set up automatically. The container
+sleeps after 10 minutes without use and wakes on the next request; sign-ins
+survive that. Optionally add these under the Worker's **Settings → Variables
+and Secrets**: `CM365_OAUTH_ALLOWED_USERS`, `CM365_MATCH_TYPE`, `TIMEZONE`
+(default `Europe/London`; decides what "today" means), or your own
+`CM365_OAUTH_SECRET`. They apply the next time the container starts.
+
+**On Google Cloud Run** ([`deploy/cloudrun.sh`](deploy/cloudrun.sh)). You need
+a project with billing enabled; light personal use should fit in the
+[free tier](https://cloud.google.com/run/pricing). In
 [Cloud Shell](https://shell.cloud.google.com):
 
 ```bash
@@ -250,7 +270,7 @@ bash deploy/cloudrun.sh YOUR_PROJECT_ID "your club username"
 ```
 
 Then in Claude open **Customize → Connectors → Add custom connector**, paste
-the `…/mcp` address the script prints, and sign in with your club account. If
+the server's `…/mcp` address, and sign in with your club account. If
 asked how Claude identifies itself, choose **Register automatically**. The
 connector then works in the mobile app too.
 
