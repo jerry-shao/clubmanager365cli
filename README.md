@@ -110,7 +110,7 @@ for you. There are two ways to run it:
 - **[Locally](#run-it-locally)**, for assistants on your computer such as Claude
   Desktop and Codex. Your login never leaves your machine.
 - **[On a server](#run-it-on-a-server)**, for assistants that run in the cloud,
-  such as Claude on the web and on your phone, Muse, and ChatGPT and its dots.
+  such as Claude on the web and on your phone, Muse, Grok, and ChatGPT and its dots.
 
 Tools: `list_slots`, `my_bookings`, `search_players`, `list_match_types`,
 `book_court`, `cancel_booking`. `book_court` and `cancel_booking` are a **dry
@@ -204,6 +204,10 @@ paste the address, choose **OAuth**, then **Create as a plugin** and install it
 Dots share ChatGPT's plugins. Some ChatGPT plans limit custom servers to
 read-only tools; there you can look up courts but not book or cancel. A dot can
 act without asking you first, so tell it to check with you before it books.
+
+**Grok** — open [grok.com/connectors](https://grok.com/connectors), select **New
+Connector → Custom** and paste the address
+([xAI's guide](https://docs.x.ai/grok/connectors)).
 
 Start with something harmless, such as "which courts are free tomorrow?".
 

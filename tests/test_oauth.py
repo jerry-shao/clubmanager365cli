@@ -245,6 +245,7 @@ def test_assistant_redirect_uris(server):
         "https://agent.meta.ai/api/hatch/oauth/callback",
         "https://muse.ai/api/hatch/oauth/callback",
         "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://grok.com/connectors-oauth-exchange-code/",
         "https://chatgpt.com/connector/oauth/aB3_x-9",
     ):
         assert register(server, uri).status_code == 201, uri
