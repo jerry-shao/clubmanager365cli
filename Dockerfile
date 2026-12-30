@@ -1,5 +1,5 @@
-# clubmanager365 MCP server, HTTP mode — for Cloud Run / Fly.io / any
-# serverless container platform.
+# clubmanager365 MCP server, HTTP mode — for Cloudflare Containers (see
+# deploy/cloudflare) or any other container platform.
 #
 #   docker build -t cm365-mcp .
 #   docker run -p 8080:8080 cm365-mcp

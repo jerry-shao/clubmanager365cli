@@ -239,14 +239,43 @@ def test_only_known_redirect_uris(server):
     assert bad.status_code == 400
 
 
+def test_assistant_redirect_uris(server):
+    for uri in (
+        CALLBACK,
+        "https://agent.meta.ai/api/hatch/oauth/callback",
+        "https://muse.ai/api/hatch/oauth/callback",
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://chatgpt.com/connector/oauth/aB3_x-9",
+    ):
+        assert register(server, uri).status_code == 201, uri
+    for uri in (
+        "https://chatgpt.com/connector/oauth/",
+        "https://chatgpt.com/connector/oauth/a/../../x",
+        "https://chatgpt.com/connector/oauth/a?next=x",
+        "https://chatgpt.com.evil.example/connector/oauth/a",
+        "https://agent.meta.ai/other",
+    ):
+        assert register(server, uri).status_code == 400, uri
+
+
+def test_read_only_tools_are_marked():
+    from cm365.mcp_server import mcp
+
+    tools = asyncio.run(mcp.list_tools())
+    read_only = {t.name for t in tools if t.annotations.readOnlyHint}
+    assert read_only == {
+        "list_slots", "my_bookings", "search_players", "list_match_types",
+    }
+
+
 def test_allowed_users():
     provider = ClubOAuthProvider(SECRET, "https://x.example", allowed_users=["Pat"])
     assert "isn't allowed" in provider._check_login("eve", "pw")
     token = provider._issue("c", "eve", "pw").access_token
     assert asyncio.run(provider.load_access_token(token)) is None
-    token = provider._issue("c", "pat", "pw").access_token
+    token = provider._issue("c", "pat", "p&w").access_token
     loaded = asyncio.run(provider.load_access_token(token))
-    assert loaded.username == "pat" and "pw" not in repr(loaded)
+    assert loaded.username == "pat" and "p&w" not in repr(loaded)
 
 
 @pytest.mark.parametrize(

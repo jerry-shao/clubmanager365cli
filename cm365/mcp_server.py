@@ -23,7 +23,7 @@ tunnelled endpoint without headers would silently act as the server owner.
 
 **Remote HTTP with OAuth sign-in** — also set ``CM365_OAUTH_SECRET`` and
 ``CM365_PUBLIC_URL``. Users then sign in on a web page instead of sending
-headers, which is what Claude's web and mobile apps need. See ``oauth.py``.
+headers, which is what assistants in the cloud (Claude, Muse, ChatGPT) need. See ``oauth.py``.
 
 Credentials are used per-request to log in and are never stored server-side.
 Booking and cancelling default to a *preview* and only act when ``confirm`` is
@@ -38,6 +38,7 @@ from typing import List, Optional
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
 
 from .bookings import COURT_TYPES, DEFAULT_MATCH_TYPE, BookingManager, parse_date
 from .client import ClubManagerClient, LoginError
@@ -70,6 +71,9 @@ def _create_server() -> FastMCP:
 
 
 mcp = _create_server()
+
+# Some clients only offer tools marked read-only, or ask before using others.
+READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 # Header names Smithery (or any gateway/client) uses to pass per-user config.
 HEADER_USERNAME = "x-cm365-username"
@@ -129,7 +133,7 @@ def _manager(ctx: Optional[Context] = None) -> BookingManager:
     return BookingManager(client)
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_slots(
     date: str = "today",
     available_only: bool = True,
@@ -153,13 +157,13 @@ def list_slots(
     return [asdict(s) for s in slots if s.available or not available_only]
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def my_bookings(ctx: Context = None) -> list:
     """List your upcoming bookings (with their booking ids)."""
     return [asdict(b) for b in _manager(ctx).my_bookings()]
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def search_players(query: str, limit: int = 25, ctx: Context = None) -> list:
     """Search the club member directory to find an opponent's name and id."""
     directory = _manager(ctx).players()
@@ -169,7 +173,7 @@ def search_players(query: str, limit: int = 25, ctx: Context = None) -> list:
     return sorted(rows, key=lambda r: r["name"])[:limit]
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def list_match_types(ctx: Context = None) -> list:
     """List this club's match types as [{"id", "name"}, …].
 
@@ -179,7 +183,7 @@ def list_match_types(ctx: Context = None) -> list:
     return _manager(ctx).match_types()
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
 def book_court(
     date: str,
     time: str,
@@ -218,7 +222,7 @@ def book_court(
     return out
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True))
 def cancel_booking(
     booking_id: int, confirm: bool = False, ctx: Context = None
 ) -> dict:
@@ -239,7 +243,7 @@ def main() -> None:
     if _http_mode():
         mcp.settings.host = os.environ.get("CM365_MCP_HOST", "127.0.0.1")
         # CM365_MCP_PORT wins; fall back to PORT, which serverless container
-        # platforms (Cloud Run, Fly.io, …) inject automatically.
+        # platforms inject automatically.
         mcp.settings.port = int(
             os.environ.get("CM365_MCP_PORT") or os.environ.get("PORT") or 8000
         )

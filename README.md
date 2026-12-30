@@ -104,17 +104,20 @@ cm365 explore [PATH] -o page.local.html   # dump a page's HTML/forms/links
 ## MCP server
 
 The same actions are exposed as an [MCP](https://modelcontextprotocol.io)
-server so an AI assistant (Claude Desktop, Codex, OpenClaw, …) can book courts
-for you. By default it runs **locally over stdio with your own credentials** — no
-shared/hosted server, so your login never leaves your machine. It can also run
-as a [remote HTTP server](#remote-http-mode) with per-request credentials.
+server so an AI assistant (Claude, Codex, Muse, Dots, …) can book courts
+for you. There are two ways to run it:
+
+- **[Locally](#run-it-locally)**, for assistants on your computer such as Claude
+  Desktop and Codex. Your login never leaves your machine.
+- **[On a server](#run-it-on-a-server)**, for assistants that run in the cloud,
+  such as Claude on the web and on your phone, Muse, and ChatGPT and its dots.
 
 Tools: `list_slots`, `my_bookings`, `search_players`, `list_match_types`,
 `book_court`, `cancel_booking`. `book_court` and `cancel_booking` are a **dry
 run unless you pass `confirm: true`**, so the assistant can't book or cancel
 without an explicit confirmation step.
 
-### Run it
+### Run it locally
 
 No manual install needed — [`uv`](https://docs.astral.sh/uv/) runs it (and
 provisions a suitable Python; the MCP SDK needs 3.10+):
@@ -123,55 +126,9 @@ provisions a suitable Python; the MCP SDK needs 3.10+):
 uvx --from "clubmanager365cli[mcp]" clubmanager365-mcp
 ```
 
-### Connect a client
-
-All clients need the same three things: `command: uvx`, the `args` below, and
+All local clients need the same three things: `command: uvx`, the `args` below, and
 your credentials in `env`. A few examples; other MCP clients follow the same
 pattern.
-
-**OpenClaw** — add with the CLI:
-
-```bash
-openclaw mcp add clubmanager365 \
-  --command uvx \
-  --arg --from --arg "clubmanager365cli[mcp]" --arg clubmanager365-mcp \
-  --env CM365_USERNAME=your-username \
-  --env CM365_PASSWORD=your-password
-```
-
-or edit `~/.openclaw/openclaw.json` directly (servers live under `mcp.servers`):
-
-```json
-{
-  "mcp": {
-    "servers": {
-      "clubmanager365": {
-        "command": "uvx",
-        "args": ["--from", "clubmanager365cli[mcp]", "clubmanager365-mcp"],
-        "env": {
-          "CM365_USERNAME": "your-username",
-          "CM365_PASSWORD": "your-password"
-        }
-      }
-    }
-  }
-}
-```
-
-Verify with `openclaw mcp doctor clubmanager365 --probe`.
-
-**Hermes Agent** — add to `~/.hermes/hermes-agent/config.yaml` (top-level key
-`mcp_servers`), then run `/reload-mcp`:
-
-```yaml
-mcp_servers:
-  clubmanager365:
-    command: "uvx"
-    args: ["--from", "clubmanager365cli[mcp]", "clubmanager365-mcp"]
-    env:
-      CM365_USERNAME: "your-username"
-      CM365_PASSWORD: "your-password"
-```
 
 **Claude Desktop** — add to `claude_desktop_config.json`:
 
@@ -199,9 +156,85 @@ args = ["--from", "clubmanager365cli[mcp]", "clubmanager365-mcp"]
 env = { CM365_USERNAME = "your-username", CM365_PASSWORD = "your-password" }
 ```
 
-### Remote HTTP mode
+### Run it on a server
 
-Set `CM365_MCP_TRANSPORT=http` and the server speaks streamable HTTP instead
+Cloud assistants can't start a program on your computer. They connect to a
+public address, and you sign in there with your club account (OAuth). Set the
+server up once, then add it to as many assistants as you like.
+
+#### 1. Deploy to Cloudflare
+
+[`deploy/cloudflare`](deploy/cloudflare) uses
+[Containers](https://developers.cloudflare.com/containers/), which needs the
+Workers Paid plan. Cloudflare builds it from GitHub, so nothing has to be
+installed locally:
+
+1. In the Cloudflare dashboard open **Workers & Pages → Create application →
+   Connect GitHub** and pick this repository (or your fork). If it isn't
+   listed, give Cloudflare's
+   [GitHub app](https://github.com/apps/cloudflare-workers-and-pages/installations/new)
+   access to it.
+2. Name the project `cm365-mcp`, leave the build command empty and the deploy
+   command as `npx wrangler deploy`, and under **Advanced settings** set the
+   path to `deploy/cloudflare`.
+3. Deploy. The first one takes a few minutes. The server is then at
+   `https://cm365-mcp.<your-subdomain>.workers.dev/mcp`.
+
+The container sleeps after 10 minutes without use and wakes on the next
+request; sign-ins survive that. Pushes to the production branch redeploy it.
+
+#### 2. Connect your assistant
+
+Use the `…/mcp` address from step 1. Each assistant opens the sign-in page,
+where you enter your club username and password.
+
+**Claude** (web, desktop and mobile) — open **Customize → Connectors → Add
+custom connector** and paste the address. If asked how Claude identifies
+itself, choose **Register automatically**. Added once, it works on your phone
+too.
+
+**Muse** — open **Settings → Connectors → Add custom connector** and paste the
+address.
+
+**Dots and ChatGPT** — on the web, open
+[Plugins](https://chatgpt.com/plugins), select **+ → Add custom MCP server**,
+paste the address, choose **OAuth**, then **Create as a plugin** and install it
+([OpenAI's guide](https://developers.openai.com/api/docs/guides/custom-mcp-server)).
+Dots share ChatGPT's plugins. Some ChatGPT plans limit custom servers to
+read-only tools; there you can look up courts but not book or cancel. A dot can
+act without asking you first, so tell it to check with you before it books.
+
+Start with something harmless, such as "which courts are free tomorrow?".
+
+#### Settings
+
+All optional on Cloudflare, under the Worker's **Settings → Variables and
+Secrets**. Changes apply the next time the container starts.
+
+| Variable | Meaning |
+|---|---|
+| `CM365_OAUTH_ALLOWED_USERS` | comma-separated club usernames allowed to sign in; by default any club member can, with their own account |
+| `CM365_MATCH_TYPE` | your club's match type, see [Credentials](#credentials) |
+| `TIMEZONE` | decides what "today" means (default `Europe/London`; use `TZ` outside Cloudflare) |
+| `CM365_OAUTH_REDIRECT_URIS` | extra OAuth callback URLs, for assistants not listed above |
+| `CM365_OAUTH_SECRET` | key that protects sign-ins; created for you on Cloudflare |
+| `CM365_PUBLIC_URL` | the server's public address without a path; detected on Cloudflare |
+
+To host it elsewhere, run the [`Dockerfile`](Dockerfile) behind HTTPS and set
+the last two yourself (`openssl rand -hex 32` makes a good secret).
+
+#### How your login is handled
+
+The page checks your login with clubmanager365, and the server hands it back to
+the assistant encrypted inside the access token. The server stores nothing.
+Anyone with both a token and `CM365_OAUTH_SECRET` could read the login, so don't
+share either. To sign everyone out, set a new `CM365_OAUTH_SECRET`. A sign-in
+lapses after 90 days without use.
+
+### Remote HTTP mode with headers
+
+For gateways and clients that can send their own headers instead of signing in.
+Set `CM365_MCP_TRANSPORT=http` without `CM365_OAUTH_SECRET` and the server speaks streamable HTTP instead
 of stdio:
 
 ```bash
@@ -226,60 +259,6 @@ To lock the server to specific hostnames, set
 
 Credentials are used per-request to log in and are never stored server-side.
 
-#### Claude on the web and on your phone
-
-Claude's apps can't send those headers, so for them the server has a second
-mode in which each user signs in on a web page (OAuth). Two variables turn it
-on, and the headers above are then ignored:
-
-| Variable | Meaning |
-|---|---|
-| `CM365_OAUTH_SECRET` | random key that protects sign-ins (`openssl rand -hex 32`); keep it secret |
-| `CM365_PUBLIC_URL` | the server's public address without a path, e.g. `https://cm365.example.com` |
-| `CM365_OAUTH_ALLOWED_USERS` | optional: comma-separated usernames allowed to sign in |
-| `CM365_OAUTH_REDIRECT_URIS` | optional: extra OAuth callback URLs, for clients other than Claude |
-
-**On Cloudflare** ([`deploy/cloudflare`](deploy/cloudflare)). This uses
-[Containers](https://developers.cloudflare.com/containers/), which needs the
-Workers Paid plan. Cloudflare builds it from GitHub, so nothing has to be
-installed locally:
-
-1. In the Cloudflare dashboard open **Workers & Pages → Create application →
-   GitHub** and pick this repository (or your fork).
-2. Name it `cm365-mcp`, set the root directory to `deploy/cloudflare`, leave
-   the build command empty and the deploy command as `npx wrangler deploy`.
-3. Deploy. The first one takes several minutes, and requests can fail for a few
-   minutes after it. The server is then at
-   `https://cm365-mcp.<your-subdomain>.workers.dev/mcp`.
-
-The public URL and the OAuth secret are set up automatically. The container
-sleeps after 10 minutes without use and wakes on the next request; sign-ins
-survive that. Optionally add these under the Worker's **Settings → Variables
-and Secrets**: `CM365_OAUTH_ALLOWED_USERS`, `CM365_MATCH_TYPE`, `TIMEZONE`
-(default `Europe/London`; decides what "today" means), or your own
-`CM365_OAUTH_SECRET`. They apply the next time the container starts.
-
-**On Google Cloud Run** ([`deploy/cloudrun.sh`](deploy/cloudrun.sh)). You need
-a project with billing enabled; light personal use should fit in the
-[free tier](https://cloud.google.com/run/pricing). In
-[Cloud Shell](https://shell.cloud.google.com):
-
-```bash
-git clone https://github.com/jerry-shao/clubmanager365cli && cd clubmanager365cli
-bash deploy/cloudrun.sh YOUR_PROJECT_ID "your club username"
-```
-
-Then in Claude open **Customize → Connectors → Add custom connector**, paste
-the server's `…/mcp` address, and sign in with your club account. If
-asked how Claude identifies itself, choose **Register automatically**. The
-connector then works in the mobile app too.
-
-How your login is handled: the page checks it with clubmanager365, and the
-server then hands it back to Claude encrypted inside the access token. The
-server stores nothing. Anyone with both a token and `CM365_OAUTH_SECRET` could
-read the login, so don't share either. To sign every device out, change the
-secret and redeploy. A sign-in lapses after 90 days without use.
-
 #### Tunnels
 
 To expose it publicly without opening ports, use a
@@ -289,25 +268,18 @@ To expose it publicly without opening ports, use a
 cloudflared tunnel --url http://127.0.0.1:8000   # quick tunnel for testing
 ```
 
-#### Deploying to a serverless container platform
+#### Containers
 
 The included [`Dockerfile`](Dockerfile) runs the server in HTTP mode with
-`CM365_MCP_STATELESS=1` (self-contained requests — required when instances
-scale to zero) and honours the platform's injected `PORT`. No credentials go
-into the image; they arrive per-request via headers. E.g. Google Cloud Run:
-
-```bash
-gcloud run deploy cm365-mcp --source . --region europe-west2 --allow-unauthenticated
-```
-
-The resulting `https://….run.app/mcp` URL is stable — point Smithery at it.
+`CM365_MCP_STATELESS=1` (self-contained requests, required when instances scale
+to zero) and honours the platform's injected `PORT`. No credentials go into the
+image; they arrive per-request via headers.
 
 #### Publishing to Smithery
 
 The header scheme matches [Smithery session config](https://smithery.ai/docs),
 so the server can be published to Smithery as a remote server where each user
-fills in their own credentials. Point it at your public `…/mcp` URL — a Cloud
-Run service or a tunnel host both work:
+fills in their own credentials. Point it at your public `…/mcp` URL:
 
 ```bash
 smithery mcp publish "https://your-server-host/mcp" --config-schema '{
