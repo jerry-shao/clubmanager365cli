@@ -269,6 +269,25 @@ def test_read_only_tools_are_marked():
     }
 
 
+def test_one_slow_user_does_not_block_others(monkeypatch):
+    from cm365 import mcp_server
+
+    both_running = threading.Barrier(2, timeout=5)
+
+    class Manager:
+        def my_bookings(self):
+            both_running.wait()  # fails unless two calls overlap
+            return []
+
+    monkeypatch.setattr(mcp_server, "_manager", lambda ctx: Manager())
+
+    async def two_calls():
+        call = mcp_server.mcp.call_tool
+        await asyncio.gather(call("my_bookings", {}), call("my_bookings", {}))
+
+    asyncio.run(two_calls())
+
+
 def test_allowed_users():
     provider = ClubOAuthProvider(SECRET, "https://x.example", allowed_users=["Pat"])
     assert "isn't allowed" in provider._check_login("eve", "pw")
