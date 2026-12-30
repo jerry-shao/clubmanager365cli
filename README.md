@@ -181,8 +181,8 @@ installed locally:
    `https://cm365-mcp.<your-subdomain>.workers.dev/mcp`.
 
 The container sleeps after 10 minutes without use and wakes on the next
-request; sign-ins survive that. Pushes to the production branch redeploy it, and
-the next request after that starts the new version.
+request; sign-ins survive that. Pushes to the production branch redeploy it; a
+server in use switches to the new version within about 5 minutes.
 
 #### 2. Connect your assistant
 
