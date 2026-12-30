@@ -1,8 +1,8 @@
 """A small, stateless OAuth 2.1 server for the remote MCP mode.
 
-Claude's web and mobile apps can only add a remote MCP server that is open to
-everyone or that signs users in with OAuth; they can't send the custom
-``x-cm365-*`` headers. This module is that sign-in: the "authorization page"
+Assistants that run in the cloud (Claude's web and mobile apps, Muse, ChatGPT
+and its dots) sign users in to a remote MCP server with OAuth; they can't send
+the custom ``x-cm365-*`` headers. This module is that sign-in: the "authorization page"
 is a form asking for the user's clubmanager365 login, which is checked against
 the real site before any token is issued.
 
@@ -16,8 +16,8 @@ platforms that scale to zero or run several instances. Consequences:
   everybody out; changing the club password makes old tokens useless.
 - A code is single-use per instance only; PKCE and its short life cover replay.
 
-Redirects only go to Claude's callback, loopback addresses, or URIs listed in
-``CM365_OAUTH_REDIRECT_URIS``. Otherwise anyone could register a client and
+Redirects only go to the callbacks of those assistants, loopback addresses, or
+URIs listed in ``CM365_OAUTH_REDIRECT_URIS``. Otherwise anyone could register a client and
 send the owner a genuine-looking link that delivers the token to them.
 """
 
@@ -30,6 +30,7 @@ import hmac
 import html
 import json
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode, urlsplit
@@ -60,7 +61,17 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from .client import ClubManagerClient, LoginError
 from .config import DEFAULT_BASE_URL, ConfigError, Credentials
 
-CLAUDE_REDIRECT_URIS = ("https://claude.ai/api/mcp/auth_callback",)
+KNOWN_REDIRECT_URIS = (
+    "https://claude.ai/api/mcp/auth_callback",
+    # Muse may use either of its hosts.
+    "https://agent.meta.ai/api/hatch/oauth/callback",
+    "https://muse.ai/api/hatch/oauth/callback",
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+)
+# ChatGPT (and its dots) gives each custom MCP server a callback of its own.
+CHATGPT_REDIRECT_URI = re.compile(
+    r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]+"
+)
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 LOGIN_PATH = "/login"
@@ -144,7 +155,7 @@ class ClubOAuthProvider:
         self.resource = f"{self.public_url}/mcp"
         self.base_url = base_url.rstrip("/")
         self.allowed_users = {u.lower() for u in allowed_users or []}
-        self.redirect_uris = {*CLAUDE_REDIRECT_URIS, *(extra_redirect_uris or [])}
+        self.redirect_uris = {*KNOWN_REDIRECT_URIS, *(extra_redirect_uris or [])}
         self._mac_key = hashlib.sha256(b"cm365-client:" + secret.encode()).digest()
         self._fernet = Fernet(
             base64.urlsafe_b64encode(
@@ -211,7 +222,11 @@ class ClubOAuthProvider:
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         uris = [str(u) for u in client_info.redirect_uris or []]
         for uri in uris:
-            if uri not in self.redirect_uris and not _is_loopback(uri):
+            if not (
+                uri in self.redirect_uris
+                or CHATGPT_REDIRECT_URI.fullmatch(uri)
+                or _is_loopback(uri)
+            ):
                 raise RegistrationError(
                     "invalid_redirect_uri", f"Redirect URI not allowed: {uri}"
                 )
@@ -280,8 +295,8 @@ class ClubOAuthProvider:
         body = self._open("login", req)
         if body is None:
             return _page(
-                "<p>This sign-in link has expired. Go back to Claude and "
-                "connect again.</p>",
+                "<p>This sign-in link has expired. Go back to your "
+                "assistant and connect again.</p>",
                 status=400,
             )
         if request.method != "POST":
