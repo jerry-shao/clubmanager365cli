@@ -261,6 +261,13 @@ your assistant; changing your club password makes old tokens useless. To sign
 everyone out of your own server, set a new `CM365_OAUTH_SECRET`. A sign-in
 lapses after 90 days without use.
 
+Two wrong passwords in a row block sign-in for that username for 15 minutes, and
+10 from one internet address block that address. The count is kept in memory, so
+it starts again when the server restarts or wakes from sleep. Assistants that are already
+connected keep working. Outside Cloudflare, the limit per address needs
+`CM365_CLIENT_IP_HEADER`, the name of a header in which your host reports the
+visitor's address.
+
 ### Remote HTTP mode with headers
 
 For gateways and clients that can send their own headers instead of signing in.

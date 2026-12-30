@@ -14,6 +14,7 @@ const PASSED_THROUGH = [
 ];
 
 const PORT = 8080;
+const CLIENT_IP_HEADER = "X-CM365-Client-IP";
 const SLEEP_AFTER_MS = 10 * 60 * 1000;
 const START_TIMEOUT_MS = 30 * 1000;
 
@@ -38,7 +39,13 @@ export class McpServer extends DurableObject {
 
     url.protocol = "http:";
     url.host = "container";
-    return this.ctx.container.getTcpPort(PORT).fetch(new Request(url, request));
+    const forwarded = new Request(url, request);
+    // Always overwritten, so visitors can't fake it. Used to limit sign-ins.
+    forwarded.headers.set(
+      CLIENT_IP_HEADER,
+      request.headers.get("CF-Connecting-IP") ?? "",
+    );
+    return this.ctx.container.getTcpPort(PORT).fetch(forwarded);
   }
 
   async ensureStarted(origin) {
@@ -109,6 +116,7 @@ export class McpServer extends DurableObject {
       // request's origin can be trusted.
       CM365_PUBLIC_URL: this.env.CM365_PUBLIC_URL || origin,
       CM365_OAUTH_SECRET: await this.oauthSecret(),
+      CM365_CLIENT_IP_HEADER: CLIENT_IP_HEADER,
     };
     for (const name of PASSED_THROUGH) {
       if (this.env[name]) vars[name] = this.env[name];

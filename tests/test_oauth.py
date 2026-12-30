@@ -288,6 +288,80 @@ def test_one_slow_user_does_not_block_others(monkeypatch):
     asyncio.run(two_calls())
 
 
+@pytest.fixture
+def sign_in(monkeypatch):
+    """Posts to the sign-in page of a provider whose club site is a stub."""
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    from cm365 import client, oauth
+
+    class Site:
+        down = False
+
+        def __init__(self, creds):
+            self.creds = creds
+
+        def login(self):
+            if Site.down:
+                raise client.LoginError("HTTP 500")
+            if self.creds.password != "right":
+                raise client.WrongPasswordError("no")
+
+    monkeypatch.setattr(oauth, "ClubManagerClient", Site)
+    monkeypatch.setenv("CM365_CLIENT_IP_HEADER", "X-Real-Address")
+    provider = ClubOAuthProvider(SECRET, "https://x.example")
+    app = Starlette(
+        routes=[Route("/login", provider.handle_login, methods=["GET", "POST"])]
+    )
+    web = TestClient(app, follow_redirects=False)
+    req = provider._seal(
+        "login", {"c": "c", "p": "p", "r": CALLBACK, "x": True, "s": "s"}, 3600
+    )
+
+    def post(username, password, address="1.1.1.1"):
+        return web.post(
+            "/login",
+            data={"req": req, "username": username, "password": password},
+            headers={"X-Real-Address": address},
+        )
+
+    post.site = Site
+    return post
+
+
+def test_two_wrong_passwords_lock_the_username(sign_in, monkeypatch):
+    first = sign_in("pat", "wrong")
+    assert first.status_code == 400 and "one try left" in first.text
+    assert sign_in("pat", "right").status_code == 302  # starts the count again
+    assert sign_in("pat", "wrong").status_code == 400
+    second = sign_in("PAT", "wrong", address="2.2.2.2")
+    assert second.status_code == 429 and "15 minutes" in second.text
+    assert 0 < int(second.headers["Retry-After"]) <= 900
+    assert sign_in("pat", "right", address="3.3.3.3").status_code == 429
+    assert sign_in("eve", "right").status_code == 302
+
+    later = time.time() + 15 * 60 + 1
+    monkeypatch.setattr("cm365.oauth.time.time", lambda: later)
+    assert sign_in("pat", "right").status_code == 302
+
+
+def test_many_usernames_from_one_address_are_stopped(sign_in):
+    codes = [sign_in(f"user{i}", "wrong").status_code for i in range(11)]
+    assert codes == [400] * 9 + [429] * 2
+    assert sign_in("pat", "right").status_code == 429
+    assert sign_in("pat", "right", address="2.2.2.2").status_code == 302
+
+
+def test_club_site_trouble_does_not_count(sign_in):
+    sign_in.site.down = True
+    for _ in range(3):
+        assert "right now" in sign_in("pat", "right").text
+    sign_in.site.down = False
+    assert sign_in("pat", "right").status_code == 302
+
+
 def test_allowed_users():
     provider = ClubOAuthProvider(SECRET, "https://x.example", allowed_users=["Pat"])
     assert "isn't allowed" in provider._check_login("eve", "pw")
