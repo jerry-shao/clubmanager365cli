@@ -52,6 +52,10 @@ class LoginError(Exception):
     """Raised when a login attempt fails."""
 
 
+class WrongPasswordError(LoginError):
+    """Raised when the site refuses the username and password."""
+
+
 class ActionError(Exception):
     """Raised when an ActionHandler.ashx call fails or returns an error page."""
 
@@ -150,7 +154,7 @@ class ClubManagerClient:
                 f"Login failed: the site answered with HTTP {result.status_code}."
             )
         if not self._looks_logged_in(result):
-            raise LoginError(
+            raise WrongPasswordError(
                 "Login failed — still seeing the login form after submitting. "
                 "Check CM365_USERNAME / CM365_PASSWORD."
             )

@@ -32,10 +32,12 @@ true, so an agent cannot book or cancel without an explicit confirmation step.
 
 from __future__ import annotations
 
+import functools
 import os
 from dataclasses import asdict
 from typing import List, Optional
 
+import anyio
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
@@ -74,6 +76,27 @@ mcp = _create_server()
 
 # Some clients only offer tools marked read-only, or ask before using others.
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
+
+
+def _tool(annotations: ToolAnnotations):
+    """Register a tool that runs in a worker thread.
+
+    The SDK calls plain functions on the event loop, where one user's slow
+    request to the club site would hold up everybody else's.
+    """
+
+    def register(fn):
+        @functools.wraps(fn)
+        async def in_thread(*args, **kwargs):
+            return await anyio.to_thread.run_sync(
+                functools.partial(fn, *args, **kwargs)
+            )
+
+        mcp.tool(annotations=annotations)(in_thread)
+        return fn
+
+    return register
+
 
 # Header names Smithery (or any gateway/client) uses to pass per-user config.
 HEADER_USERNAME = "x-cm365-username"
@@ -133,7 +156,7 @@ def _manager(ctx: Optional[Context] = None) -> BookingManager:
     return BookingManager(client)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@_tool(READ_ONLY)
 def list_slots(
     date: str = "today",
     available_only: bool = True,
@@ -157,13 +180,13 @@ def list_slots(
     return [asdict(s) for s in slots if s.available or not available_only]
 
 
-@mcp.tool(annotations=READ_ONLY)
+@_tool(READ_ONLY)
 def my_bookings(ctx: Context = None) -> list:
     """List your upcoming bookings (with their booking ids)."""
     return [asdict(b) for b in _manager(ctx).my_bookings()]
 
 
-@mcp.tool(annotations=READ_ONLY)
+@_tool(READ_ONLY)
 def search_players(query: str, limit: int = 25, ctx: Context = None) -> list:
     """Search the club member directory to find an opponent's name and id."""
     directory = _manager(ctx).players()
@@ -173,7 +196,7 @@ def search_players(query: str, limit: int = 25, ctx: Context = None) -> list:
     return sorted(rows, key=lambda r: r["name"])[:limit]
 
 
-@mcp.tool(annotations=READ_ONLY)
+@_tool(READ_ONLY)
 def list_match_types(ctx: Context = None) -> list:
     """List this club's match types as [{"id", "name"}, …].
 
@@ -183,7 +206,7 @@ def list_match_types(ctx: Context = None) -> list:
     return _manager(ctx).match_types()
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
+@_tool(ToolAnnotations(readOnlyHint=False, destructiveHint=False))
 def book_court(
     date: str,
     time: str,
@@ -222,7 +245,7 @@ def book_court(
     return out
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True))
+@_tool(ToolAnnotations(readOnlyHint=False, destructiveHint=True))
 def cancel_booking(
     booking_id: int, confirm: bool = False, ctx: Context = None
 ) -> dict:

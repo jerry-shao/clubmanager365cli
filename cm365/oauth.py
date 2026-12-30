@@ -29,6 +29,7 @@ import hashlib
 import hmac
 import html
 import json
+import math
 import os
 import re
 import time
@@ -58,7 +59,7 @@ from pydantic import AnyUrl, Field
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
-from .client import ClubManagerClient, LoginError
+from .client import ClubManagerClient, LoginError, WrongPasswordError
 from .config import DEFAULT_BASE_URL, ConfigError, Credentials
 
 KNOWN_REDIRECT_URIS = (
@@ -84,6 +85,14 @@ ACCESS_TTL = 24 * 3600
 REFRESH_TTL = 90 * 24 * 3600  # restarts on every refresh
 
 MIN_SECRET_LENGTH = 32
+
+# Wrong passwords allowed before sign-in is refused for LOCKOUT_SECONDS. The
+# limit per address is looser because people at a club can share one.
+MAX_WRONG_PER_USER = 2
+MAX_WRONG_PER_ADDRESS = 10
+LOCKOUT_SECONDS = 15 * 60
+
+WRONG_LOGIN = "clubmanager365 didn't accept that username and password."
 
 
 def _is_loopback(uri: str) -> bool:
@@ -130,6 +139,47 @@ class ClubAccessToken(AccessToken):
     password: str = Field(repr=False)
 
 
+class _LoginLimiter:
+    """Counts wrong passwords, in memory: a restart forgets them.
+
+    An attempt counts from the moment it starts, so sending many at once
+    doesn't get around the limit, and is taken back unless it was wrong.
+    """
+
+    def __init__(self) -> None:
+        self._attempts: Dict[str, List[float]] = {}
+
+    def wait(self, limits: Dict[str, int]) -> int:
+        """Seconds until another attempt is allowed; 0 means now."""
+        cutoff = time.time() - LOCKOUT_SECONDS
+        self._attempts = {
+            key: recent
+            for key, times in self._attempts.items()
+            if (recent := [t for t in times if t > cutoff])
+        }
+        waits = [
+            self._attempts[key][-limit] - cutoff
+            for key, limit in limits.items()
+            if len(self._attempts.get(key, ())) >= limit
+        ]
+        return math.ceil(max(waits, default=0))
+
+    def start(self, limits: Dict[str, int]) -> float:
+        now = time.time()
+        for key in limits:
+            self._attempts.setdefault(key, []).append(now)
+        return now
+
+    def take_back(self, limits: Dict[str, int], started: float) -> None:
+        for key in limits:
+            times = self._attempts.get(key, [])
+            if started in times:
+                times.remove(started)
+
+    def clear(self, key: str) -> None:
+        self._attempts.pop(key, None)
+
+
 class ClubOAuthProvider:
     """Implements the MCP SDK's ``OAuthAuthorizationServerProvider``."""
 
@@ -166,6 +216,7 @@ class ClubOAuthProvider:
             )
         )
         self._used_codes: Dict[str, float] = {}
+        self._limiter = _LoginLimiter()
 
     @classmethod
     def from_env(cls) -> Optional["ClubOAuthProvider"]:
@@ -285,10 +336,10 @@ class ClubOAuthProvider:
         creds = Credentials(username, password, self.base_url)
         try:
             ClubManagerClient(creds).login()
-        except LoginError:
-            return "clubmanager365 didn't accept that username and password."
-        except requests.RequestException:
-            return "Couldn't reach clubmanager365. Please try again."
+        except WrongPasswordError:
+            return WRONG_LOGIN
+        except (LoginError, requests.RequestException):
+            return "Couldn't sign in to clubmanager365 right now. Please try again."
         return None
 
     async def handle_login(self, request: Request) -> Response:
@@ -310,9 +361,30 @@ class ClubOAuthProvider:
         if not username or not password:
             error: Optional[str] = "Enter your username and password."
         else:
-            error = await anyio.to_thread.run_sync(
-                functools.partial(self._check_login, username, password)
-            )
+            user_key = f"user:{username.casefold()}"
+            limits = {user_key: MAX_WRONG_PER_USER}
+            address = _client_address(request)
+            if address:
+                limits[f"address:{address}"] = MAX_WRONG_PER_ADDRESS
+            wait = self._limiter.wait(limits)
+            if wait:
+                return _locked_out(wait)
+            started = self._limiter.start(limits)
+            error = "unchecked"
+            try:
+                error = await anyio.to_thread.run_sync(
+                    functools.partial(self._check_login, username, password)
+                )
+            finally:
+                if error != WRONG_LOGIN:
+                    self._limiter.take_back(limits, started)
+            if error is None:
+                self._limiter.clear(user_key)
+            elif error == WRONG_LOGIN:
+                wait = self._limiter.wait(limits)
+                if wait:
+                    return _locked_out(wait)
+                error += " You have one try left."
         if error:
             return _login_form(req, body["r"], error=error, username=username)
 
@@ -445,6 +517,28 @@ def _page(content: str, status: int = 200) -> HTMLResponse:
             ),
         },
     )
+
+
+def _client_address(request: Request) -> Optional[str]:
+    """The visitor's address, if the host in front of us reports one.
+
+    Only a header that the host always sets itself can be trusted, so it has to
+    be named; without one, only the limit per username applies.
+    """
+    header = os.environ.get("CM365_CLIENT_IP_HEADER", "").strip()
+    return request.headers.get(header) if header else None
+
+
+def _locked_out(seconds: int) -> HTMLResponse:
+    response = _page(
+        "<p class=error role=alert>Too many wrong passwords. Try again in "
+        f"{math.ceil(seconds / 60)} minutes.</p>"
+        "<p>If you don't remember your password, reset it on clubmanager365 "
+        "first. Assistants that are already connected keep working.</p>",
+        status=429,
+    )
+    response.headers["Retry-After"] = str(seconds)
+    return response
 
 
 def _login_form(
