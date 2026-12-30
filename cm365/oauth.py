@@ -67,6 +67,9 @@ KNOWN_REDIRECT_URIS = (
     "https://agent.meta.ai/api/hatch/oauth/callback",
     "https://muse.ai/api/hatch/oauth/callback",
     "https://chatgpt.com/connector_platform_oauth_redirect",
+    # From https://grok.com/oauth/mcp-client.json, trailing slashes included.
+    "https://grok.com/connectors-oauth-exchange-code/",
+    "https://console.x.ai/connectors-oauth-exchange-code/",
 )
 # ChatGPT (and its dots) gives each custom MCP server a callback of its own.
 CHATGPT_REDIRECT_URI = re.compile(
