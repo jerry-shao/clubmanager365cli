@@ -111,6 +111,7 @@ for you. There are two ways to run it:
   Desktop and Codex. Your login never leaves your machine.
 - **[On a server](#run-it-on-a-server)**, for assistants that run in the cloud,
   such as Claude on the web and on your phone, Muse, Grok, and ChatGPT and its dots.
+  There is a [shared server](#1-pick-a-server) if you don't want to deploy one.
 
 Tools: `list_slots`, `my_bookings`, `search_players`, `list_match_types`,
 `book_court`, `cancel_booking`. `book_court` and `cancel_booking` are a **dry
@@ -159,10 +160,31 @@ env = { CM365_USERNAME = "your-username", CM365_PASSWORD = "your-password" }
 ### Run it on a server
 
 Cloud assistants can't start a program on your computer. They connect to a
-public address, and you sign in there with your club account (OAuth). Set the
-server up once, then add it to as many assistants as you like.
+public address, and you sign in there with your club account (OAuth). Use the
+shared server or deploy your own, then add it to as many assistants as you like.
 
-#### 1. Deploy to Cloudflare
+#### 1. Pick a server
+
+**Shared server** — nothing to set up. It is run by this project's author and
+meant for any club on clubmanager365.com:
+
+```
+https://cm365-mcp.com-jerryshao.workers.dev/mcp
+```
+
+Before you use it:
+
+- **You are trusting its operator with your club password.** The server doesn't
+  store it, but it has to use it to log in for you, so whoever runs the server
+  could technically read it. Don't use a password you also use elsewhere. See
+  [How your login is handled](#how-your-login-is-handled).
+- It is a personal project with no uptime guarantee, and it may change or stop
+  at any time.
+
+If you'd rather not rely on it, run the tool [locally](#run-it-locally) or deploy
+your own server as below.
+
+**Your own server on Cloudflare**
 
 [`deploy/cloudflare`](deploy/cloudflare) uses
 [Containers](https://developers.cloudflare.com/containers/), which needs the
@@ -213,8 +235,8 @@ Start with something harmless, such as "which courts are free tomorrow?".
 
 #### Settings
 
-All optional on Cloudflare, under the Worker's **Settings → Variables and
-Secrets**. Changes apply the next time the container starts.
+For your own server. All optional on Cloudflare, under the Worker's **Settings →
+Variables and Secrets**. Changes apply the next time the container starts.
 
 | Variable | Meaning |
 |---|---|
@@ -233,7 +255,10 @@ the last two yourself (`openssl rand -hex 32` makes a good secret).
 The page checks your login with clubmanager365, and the server hands it back to
 the assistant encrypted inside the access token. The server stores nothing.
 Anyone with both a token and `CM365_OAUTH_SECRET` could read the login, so don't
-share either. To sign everyone out, set a new `CM365_OAUTH_SECRET`. A sign-in
+share either. Whoever runs the server holds that secret and sees both, so only
+use a server whose operator you trust. To disconnect, remove the connector in
+your assistant; changing your club password makes old tokens useless. To sign
+everyone out of your own server, set a new `CM365_OAUTH_SECRET`. A sign-in
 lapses after 90 days without use.
 
 ### Remote HTTP mode with headers
