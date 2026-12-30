@@ -23,6 +23,8 @@
   "durable_objects": {
     "bindings": [{ "name": "MCP_SERVER", "class_name": "McpServer" }]
   },
+  // Lets the Worker notice a deployment and replace the running container.
+  "version_metadata": { "binding": "VERSION" },
   "exports": {
     "McpServer": { "type": "durable-object", "storage": "sqlite" }
   },

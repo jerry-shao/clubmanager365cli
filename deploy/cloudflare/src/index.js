@@ -45,6 +45,7 @@ export class McpServer extends DurableObject {
     const { container } = this.ctx;
     if (container.running && this.ready) return;
     this.ready = false;
+    await this.stopIfOutdated();
 
     const env = await this.containerEnv(origin);
     const deadline = Date.now() + START_TIMEOUT_MS;
@@ -68,6 +69,18 @@ export class McpServer extends DurableObject {
       await scheduler.wait(100);
     }
     throw new Error("The MCP server did not start in time");
+  }
+
+  // Deploying restarts this object but not its container, which would keep
+  // running the old image and settings for as long as requests keep coming.
+  async stopIfOutdated() {
+    const { container, storage } = this.ctx;
+    const version = this.env.VERSION.id;
+    if (container.running && (await storage.get("version")) !== version) {
+      console.log("Replacing the container after a deployment");
+      await container.destroy();
+    }
+    await storage.put("version", version);
   }
 
   async start(env) {
